@@ -1,0 +1,432 @@
+import axios from 'axios'
+import positionsData from '../data/positions.json'
+
+const api = axios.create({
+  baseURL: '/api',
+  timeout: 30000
+})
+
+// ============ 工具函数 ============
+
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * Line-based Buffer 缓冲算法
+ * 用于处理 SSE 中 JSON 截断问题，确保只有完整的数据帧才进入渲染逻辑
+ */
+class SSEBuffer {
+  constructor() {
+    this.buffer = ''
+    this.frames = []
+  }
+
+  // 追加数据到缓冲区
+  push(chunk) {
+    this.buffer += chunk
+
+    // 按换行分割数据帧
+    const lines = this.buffer.split('\n')
+    // 保留最后一行（可能是不完整的帧）
+    this.buffer = lines.pop() || ''
+
+    for (const line of lines) {
+      const frame = this.parseLine(line)
+      if (frame) {
+        this.frames.push(frame)
+      }
+    }
+  }
+
+  // 解析单行数据
+  parseLine(line) {
+    // SSE 格式: "data: {json}"
+    const match = line.match(/^data:\s*(.*)$/)
+    if (!match) return null
+
+    const data = match[1].trim()
+    if (!data || data === '[DONE]') return null
+
+    try {
+      return JSON.parse(data)
+    } catch (e) {
+      // JSON 解析失败，返回 null（帧不完整，保留在 buffer 中）
+      return null
+    }
+  }
+
+  // 取出并清空所有完整帧
+  drain() {
+    const frames = [...this.frames]
+    this.frames = []
+    return frames
+  }
+
+  // 强制刷新缓冲区（最后一行）
+  flush() {
+    if (this.buffer) {
+      const frame = this.parseLine(`data: ${this.buffer}`)
+      if (frame) {
+        this.frames.push(frame)
+      }
+      this.buffer = ''
+    }
+    return this.drain()
+  }
+}
+
+// ============ 意图识别 & 槽位提取 ============
+
+function extractQueryFromMessage(message) {
+  const query = {
+    keyword: '',
+    city: '',
+    salaryMin: null,
+    salaryMax: null
+  }
+
+  // 城市关键词
+  const cities = ['北京', '上海', '广州', '深圳', '杭州', '南京', '成都', '武汉', '西安', '苏州', '天津', '重庆', '长沙', '郑州', '东莞', '佛山', '青岛', '沈阳', '大连', '厦门']
+  for (const city of cities) {
+    if (message.includes(city)) {
+      query.city = city
+      break
+    }
+  }
+
+  // 薪资范围提取
+  const salaryRangeMatch = message.match(/(\d+)[kK]?(?:到|-|~)?(\d+)?[kK]?/)
+  if (salaryRangeMatch) {
+    query.salaryMin = parseInt(salaryRangeMatch[1])
+    query.salaryMax = salaryRangeMatch[2] ? parseInt(salaryRangeMatch[2]) : null
+  }
+
+  // 薪资上限/下限
+  if (message.includes('以上') && salaryRangeMatch) {
+    query.salaryMin = parseInt(salaryRangeMatch[1])
+    query.salaryMax = null
+  }
+  if (message.includes('以下') && salaryRangeMatch) {
+    query.salaryMax = parseInt(salaryRangeMatch[1])
+    query.salaryMin = null
+  }
+
+  // 职位关键词
+  const jobKeywords = [
+    '前端', '后端', 'Java', 'Python', 'Go', 'C++', '算法', '测试', '运维',
+    '产品经理', '产品运营', 'UI', '设计师', '数据分析师', '数据工程师',
+    '架构师', '技术经理', '项目经理', '运营', '策划', '编辑', '客服'
+  ]
+
+  for (const keyword of jobKeywords) {
+    if (message.includes(keyword)) {
+      query.keyword = keyword
+      break
+    }
+  }
+
+  // 公司名匹配
+  const companies = ['字节跳动', '阿里巴巴', '腾讯', '美团', '网易', '京东', '快手', '滴滴', '小米', 'B站', '抖音']
+  for (const company of companies) {
+    if (message.includes(company)) {
+      query.keyword = company
+      break
+    }
+  }
+
+  return query
+}
+
+function filterPositions(query) {
+  let filtered = positionsData.positions
+
+  if (query.city) {
+    filtered = filtered.filter(p => p.city === query.city)
+  }
+
+  if (query.keyword) {
+    const keyword = query.keyword
+    filtered = filtered.filter(p =>
+      p.title.includes(keyword) ||
+      p.skills.some(s => s.includes(keyword)) ||
+      p.company.includes(keyword)
+    )
+  }
+
+  if (query.salaryMin !== null) {
+    filtered = filtered.filter(p => p.salaryMax >= query.salaryMin)
+  }
+  if (query.salaryMax !== null) {
+    filtered = filtered.filter(p => p.salaryMin <= query.salaryMax)
+  }
+
+  return filtered
+}
+
+function generateResponseText(query, positions, message) {
+  const isJobQuery = query.keyword || query.city || query.salaryMin || query.salaryMax
+
+  if (!isJobQuery) {
+    if (message.includes('你好') || message.includes('您好')) {
+      return '你好！我是AI招聘助手，可以帮你查找职位、解答求职问题。试试说"帮我找个北京的前端开发"或"杭州的产品经理薪资怎么样"？'
+    }
+    if (message.includes('谢谢')) {
+      return '不客气！还有其他我可以帮你的吗？'
+    }
+    if (message.includes('前景') || message.includes('怎么样')) {
+      return '作为一个AI助手，我可以帮你：\n1. 搜索职位 - 告诉我城市、职位类型、薪资要求\n2. 解答问题 - 关于求职、面试、职业发展的问题\n3. 职位对比 - 对比不同公司的职位\n\n有什么想找的吗？'
+    }
+    return '我可以帮你查找职位，你可以告诉我：\n- 职位类型（如：前端开发、产品经理）\n- 目标城市（如：北京、上海）\n- 薪资范围（如：20-30k）\n\n试试说"帮我找杭州的Java开发"？'
+  }
+
+  if (positions.length === 0) {
+    return `抱歉，没有找到符合条件的职位。建议您：\n1. 尝试调整薪资范围\n2. 扩大城市范围\n3. 更换职位类型关键词\n\n试试说"帮我找北京的Java开发"？`
+  }
+
+  if (positions.length > 1) {
+    return `为您找到 ${positions.length} 个符合条件的职位，以下是精选推荐：`
+  }
+
+  return `为您找到1个匹配职位：`
+}
+
+// ============ 模拟 SSE 流式服务 ============
+
+/**
+ * 模拟 SSE 数据流生成器
+ * 支持骨架屏信号、文本流、职位数据
+ */
+class MockSSEStream {
+  constructor(message) {
+    this.query = extractQueryFromMessage(message)
+    this.positions = filterPositions(this.query)
+    this.responseText = generateResponseText(this.query, this.positions, message)
+    this.isJobQuery = this.query.keyword || this.query.city || this.query.salaryMin || this.query.salaryMax
+  }
+
+  // 生成事件流
+  async *generate() {
+    // 1. 先发送 RAG 开始信号（骨架屏）
+    yield { type: 'rag_start', data: { query: this.query } }
+
+    // 模拟 RAG 检索延迟
+    await delay(500)
+
+    // 2. 骨架屏结束 + 流式文本开始
+    yield { type: 'rag_end', data: {} }
+
+    // 3. 流式发送文本（逐字）
+    for (let i = 0; i < this.responseText.length; i++) {
+      yield {
+        type: 'text',
+        data: {
+          content: this.responseText.slice(0, i + 1),
+          delta: this.responseText[i]
+        }
+      }
+      await delay(30 + Math.random() * 20)
+    }
+
+    // 4. 发送职位数据
+    if (this.positions.length > 0) {
+      yield {
+        type: 'positions',
+        data: {
+          positions: this.positions,
+          total: this.positions.length,
+          query: this.query
+        }
+      }
+    }
+
+    // 5. 完成
+    yield { type: 'done', data: {} }
+  }
+}
+
+// ============ 渲染调度器 ============
+
+/**
+ * 使用 requestAnimationFrame 的批处理渲染调度器
+ * 将高频数据更新合并到 60FPS 的渲染帧中
+ */
+class RenderScheduler {
+  constructor(onUpdate) {
+    this.onUpdate = onUpdate
+    this.pending = null
+    this rafId = null
+  }
+
+  schedule(data) {
+    this.pending = data
+    if (!this.rafId) {
+      this.rafId = requestAnimationFrame(() => this.flush())
+    }
+  }
+
+  flush() {
+    if (this.pending) {
+      this.onUpdate(this.pending)
+      this.pending = null
+    }
+    this.rafId = null
+  }
+
+  cancel() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = null
+    }
+  }
+}
+
+// ============ 对话接口 ============
+
+/**
+ * 发送消息并获取流式响应
+ * @param {string} message - 用户消息
+ * @param {Array} history - 历史消息
+ * @param {Object} callbacks - 回调函数
+ */
+export async function sendMessage(message, history = [], callbacks = {}) {
+  const {
+    onText = () => {},
+    onPositions = () => {},
+    onSkeleton = () => {},
+    onDone = () => {},
+    onError = () => {}
+  } = callbacks
+
+  const stream = new MockSSEStream(message)
+  const scheduler = new RenderScheduler(onText)
+
+  try {
+    for await (const frame of stream.generate()) {
+      switch (frame.type) {
+        case 'rag_start':
+          // RAG 开始，显示骨架屏
+          scheduler.cancel()
+          onSkeleton({ visible: true, query: frame.data.query })
+          break
+
+        case 'rag_end':
+          // RAG 结束，隐藏骨架屏
+          onSkeleton({ visible: false })
+          break
+
+        case 'text':
+          // 文本更新，使用 RAF 调度
+          scheduler.schedule({
+            content: frame.data.content,
+            isComplete: false
+          })
+          break
+
+        case 'positions':
+          // 职位数据到达
+          onPositions(frame.data.positions)
+          break
+
+        case 'done':
+          // 完成
+          scheduler.flush()
+          onText({ content: stream.responseText, isComplete: true })
+          onDone()
+          break
+      }
+    }
+  } catch (error) {
+    scheduler.cancel()
+    onError(error)
+    throw error
+  }
+}
+
+// ============ SSE 流式监听（真实 EventSource） ============
+
+/**
+ * 创建真实 SSE 连接
+ * @param {string} url - SSE 端点
+ * @param {Object} callbacks - 回调
+ */
+export function createSSEConnection(url, callbacks = {}) {
+  const {
+    onText = () => {},
+    onPositions = () => {},
+    onSkeleton = () => {},
+    onDone = () => {},
+    onError = () => {}
+  } = callbacks
+
+  const buffer = new SSEBuffer()
+  const scheduler = new RenderScheduler(onText)
+  const eventSource = new EventSource(url)
+
+  eventSource.onmessage = (event) => {
+    buffer.push(event.data)
+
+    // 处理所有完整帧
+    const frames = buffer.drain()
+    for (const frame of frames) {
+      handleFrame(frame)
+    }
+  }
+
+  eventSource.addEventListener('positions', (event) => {
+    try {
+      const data = JSON.parse(event.data)
+      onPositions(data.positions)
+    } catch (e) {
+      // 忽略解析错误
+    }
+  })
+
+  eventSource.onerror = (error) => {
+    scheduler.cancel()
+    onError(error)
+    eventSource.close()
+  }
+
+  eventSource.onopen = () => {
+    // 连接成功
+  }
+
+  function handleFrame(frame) {
+    if (!frame) return
+
+    switch (frame.type) {
+      case 'rag_start':
+        onSkeleton({ visible: true, query: frame.data?.query || {} })
+        break
+
+      case 'rag_end':
+        onSkeleton({ visible: false })
+        break
+
+      case 'text':
+        scheduler.schedule({
+          content: frame.data?.content || '',
+          isComplete: false
+        })
+        break
+
+      case 'done':
+        scheduler.flush()
+        onText({ content: frame.data?.content || '', isComplete: true })
+        onDone()
+        eventSource.close()
+        break
+    }
+  }
+
+  return {
+    close: () => {
+      scheduler.cancel()
+      eventSource.close()
+    }
+  }
+}
+
+// 导出工具类
+export { SSEBuffer, RenderScheduler }
+
+export default api
