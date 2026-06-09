@@ -1,6 +1,6 @@
 <template>
   <div class="user-card">
-    <div class="card-avatar">
+    <div class="card-avatar" @click="$emit('showProfile')">
       <img v-if="avatar" :src="avatar" :alt="name" />
       <span v-else class="avatar-placeholder">{{ name?.charAt(0) || 'U' }}</span>
     </div>
@@ -57,7 +57,7 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['follow', 'unfollow', 'more'])
+const emit = defineEmits(['follow', 'unfollow', 'more', 'showProfile'])
 
 const isFollowing = ref(props.initialFollowing)
 
@@ -68,18 +68,26 @@ const toggleFollow = () => {
 </script>
 
 <style lang="scss" scoped>
+// Design tokens from Figma Card-UI-Kit (node 36-81)
+$color-violet: #7949ff;
+$color-gray-7: #2a282f;
+$color-white: #ffffff;
+$color-gray-1: #f5f5f5;
+$border-radius: 12px;
+$spacing-inner: 16px;
+
 .user-card {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px;
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  padding: $spacing-inner;
+  background: $color-violet;
+  border-radius: $border-radius;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   transition: box-shadow 0.2s ease;
 
   &:hover {
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 4px 16px rgba(121, 73, 255, 0.25);
   }
 }
 
@@ -89,6 +97,7 @@ const toggleFollow = () => {
   border-radius: 50%;
   overflow: hidden;
   flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.3);
 
   img {
     width: 100%;
@@ -102,8 +111,8 @@ const toggleFollow = () => {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: #fff;
+    background: rgba(255, 255, 255, 0.2);
+    color: $color-white;
     font-size: 18px;
     font-weight: 600;
   }
@@ -115,9 +124,10 @@ const toggleFollow = () => {
 }
 
 .card-name {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 15px;
   font-weight: 600;
-  color: #333;
+  color: $color-white;
   margin: 0 0 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -125,8 +135,10 @@ const toggleFollow = () => {
 }
 
 .card-username {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 13px;
-  color: #999;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.7);
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -143,7 +155,9 @@ const toggleFollow = () => {
 .btn {
   border: none;
   border-radius: 20px;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
   display: flex;
@@ -152,8 +166,8 @@ const toggleFollow = () => {
 
   &.btn-follow {
     padding: 8px 16px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: #fff;
+    background: $color-white;
+    color: $color-violet;
 
     &:hover {
       opacity: 0.9;
@@ -161,8 +175,8 @@ const toggleFollow = () => {
     }
 
     &.following {
-      background: #f5f5f5;
-      color: #666;
+      background: rgba(255, 255, 255, 0.2);
+      color: $color-white;
     }
   }
 
@@ -171,12 +185,12 @@ const toggleFollow = () => {
     height: 32px;
     padding: 0;
     background: transparent;
-    color: #999;
+    color: rgba(255, 255, 255, 0.7);
     border-radius: 50%;
 
     &:hover {
-      background: #f5f5f5;
-      color: #666;
+      background: rgba(255, 255, 255, 0.15);
+      color: $color-white;
     }
   }
 }

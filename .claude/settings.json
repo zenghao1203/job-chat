@@ -17,7 +17,15 @@
       "Bash(git push *)",
       "Bash(git checkout *)",
       "Bash(gh --version)",
-      "Bash(git commit -m 'feat: add GitHub MCP server configuration *)"
+      "Bash(git commit -m 'feat: add GitHub MCP server configuration *)",
+      "Bash(gh pr create --base main --head dev --title 'feat: add GitHub MCP server configuration' --body '## Changes *)",
+      "Bash(gh auth *)",
+      "mcp__plugin_figma_figma__get_design_context",
+      "mcp__plugin_figma_figma__get_screenshot",
+      "mcp__plugin_figma_figma__get_metadata",
+      "Bash(curl -s -o /tmp/screenshot.png \"https://minimax-algeng-chat-tts.oss-cn-wulanchabu.aliyuncs.com/ccv2%2F2026-06-09%2FMiniMax-M2.7%2F2036267264344330626%2F9b483953b9962aca6a0913b63c4f3daf1f2b4bc02c5344ec51dc5845a2b4ac98..png?Expires=1781077814&OSSAccessKeyId=LTAI5tGLnRTkBjLuYPjNcKQ8&Signature=mvL%2BzHWQ0G59Ud4gbbZ4Km%2BWk1Y%3D\")",
+      "Read(//tmp/**)",
+      "Bash(git commit -m 'feat: add UserProfileModal, NotificationCard components *)"
     ]
   }
 }
