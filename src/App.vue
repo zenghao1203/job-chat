@@ -7,6 +7,8 @@ import HistoryDrawer from './components/HistoryDrawer.vue'
 import UserCard from './components/UserCard.vue'
 import JobsEntryCard from './components/JobsEntryCard.vue'
 import Rating from './components/Rating.vue'
+import UserProfileModal from './components/UserProfileModal.vue'
+import NotificationCard from './components/NotificationCard.vue'
 import { useChatStream } from './composables/useChat'
 import { useHistory } from './composables/useHistory'
 
@@ -16,6 +18,10 @@ const currentView = ref('home')
 // 评分状态
 const jobRating = ref(0)
 const ratingLoading = ref(false)
+
+// 弹窗状态
+const modalVisible = ref(false)
+const currentUser = ref({ name: '张三', username: 'zhangsan', avatar: '', initialFollowing: false })
 
 // Chat 逻辑
 const {
@@ -153,6 +159,7 @@ const handleApply = (position) => {
           avatar=""
           @follow="(u) => console.log('关注', u)"
           @more="() => console.log('更多操作')"
+          @show-profile="modalVisible = true"
         />
 
         <!-- 评分组件 -->
@@ -161,6 +168,14 @@ const handleApply = (position) => {
           <Rating v-model="jobRating" :id="1" :loading="ratingLoading" />
           <p class="rating-hint">点击星星评分</p>
         </div>
+
+        <!-- 通知卡片 -->
+        <NotificationCard
+          name="Jerome Bell"
+          username="whitefish664"
+          time="2 hours ago"
+          @follow="() => console.log('Follow clicked')"
+        />
       </main>
     </template>
 
@@ -197,6 +212,17 @@ const handleApply = (position) => {
       @select="handleSelectSession"
       @delete="handleDeleteSession"
       @clear-all="handleClearAllSessions"
+    />
+
+    <UserProfileModal
+      :visible="modalVisible"
+      :name="currentUser.name"
+      :username="currentUser.username"
+      :avatar="currentUser.avatar"
+      :initial-following="currentUser.initialFollowing"
+      @close="modalVisible = false"
+      @follow="(u) => console.log('弹窗关注', u)"
+      @unfollow="(u) => console.log('弹窗取消关注', u)"
     />
   </div>
 </template>
